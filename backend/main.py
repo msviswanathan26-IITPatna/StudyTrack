@@ -6,6 +6,7 @@ serves the dashboard and every fetch() in app.js uses a relative path that
 hits this same server.
 """
 
+import json
 import os
 from typing import List, Optional
 
@@ -16,10 +17,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import ai_service, algorithms, crud, models, schemas
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, engine, run_lightweight_migrations
 from .seed_data import seed_if_empty, seed_notes_if_empty
 
 Base.metadata.create_all(bind=engine)
+run_lightweight_migrations()
 
 app = FastAPI(
     title="StudyTrack",
@@ -233,14 +235,54 @@ def summarize(payload: schemas.SummarizeRequest):
     return ai_service.summarize_notes(payload.text)
 
 
+def _search_notes_semantic(
+    db: Session, db_notes: List[models.Note], query: str
+) -> Optional[List[dict]]:
+    """Try Gemini-embedding search. Returns None on ANY failure (bad/missing
+    key, network error, a single note that won't embed) so the caller falls
+    back to TF-IDF for the WHOLE request - deliberately never a half-semantic,
+    half-keyword result, which would be confusing to explain or debug."""
+    query_vector = ai_service.gemini_embed(query, task_type="RETRIEVAL_QUERY")
+    if query_vector is None:
+        return None
+
+    note_vectors = []
+    for note in db_notes:
+        if note.embedding:
+            note_vectors.append(json.loads(note.embedding))
+            continue
+        # Lazy backfill: this note has no cached embedding yet (created
+        # before a key was configured, or an earlier embed call failed).
+        vector = ai_service.gemini_embed(note.text, task_type="RETRIEVAL_DOCUMENT")
+        if vector is None:
+            return None
+        crud.update_note_embedding(db, note, json.dumps(vector))
+        note_vectors.append(vector)
+
+    results = []
+    for note, vector in zip(db_notes, note_vectors):
+        score = ai_service.cosine_similarity(query_vector, vector)
+        results.append({"id": note.id, "text": note.text, "score": round(score, 4)})
+    results.sort(key=lambda item: item["score"], reverse=True)
+    return results
+
+
 @app.get("/assistant/search", tags=["assistant"])
 def assistant_search(query: str = "", db: Session = Depends(get_db)):
-    """Semantic search over every persisted Note: hand-rolled TF-IDF vectors
-    + cosine similarity. Vocabulary is rebuilt from live notes on every
-    call, so newly saved notes are searchable immediately - not limited to
-    a fixed word list or a fixed demo set."""
-    notes = [{"id": n.id, "text": n.text} for n in crud.get_notes(db)]
-    return ai_service.search_notes_dynamic(query, notes)
+    """Search every persisted Note. Uses real Gemini semantic embeddings
+    when GEMINI_API_KEY is set and the API call succeeds (catches meaning/
+    synonyms, not just shared words); otherwise falls back automatically to
+    the hand-rolled TF-IDF engine, which stays fully offline and free. The
+    response's "mode" field tells the frontend which one actually ran."""
+    db_notes = crud.get_notes(db)
+
+    if ai_service.GEMINI_API_KEY and query.strip():
+        semantic_results = _search_notes_semantic(db, db_notes, query)
+        if semantic_results is not None:
+            return {"mode": "semantic", "results": semantic_results}
+
+    notes = [{"id": n.id, "text": n.text} for n in db_notes]
+    return {"mode": "keyword", "results": ai_service.search_notes_dynamic(query, notes)}
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +290,15 @@ def assistant_search(query: str = "", db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 @app.post("/notes/", response_model=schemas.NoteRead, status_code=201, tags=["notes"])
 def create_note(note: schemas.NoteCreate, db: Session = Depends(get_db)):
-    return crud.create_note(db, note)
+    db_note = crud.create_note(db, note)
+    # Pre-warm the embedding cache so the first search after adding a note
+    # doesn't have to embed it live. If this fails, search's own lazy
+    # backfill will retry - note creation itself is never blocked on Gemini.
+    if ai_service.GEMINI_API_KEY:
+        vector = ai_service.gemini_embed(db_note.text, task_type="RETRIEVAL_DOCUMENT")
+        if vector is not None:
+            crud.update_note_embedding(db, db_note, json.dumps(vector))
+    return db_note
 
 
 @app.get("/notes/", response_model=List[schemas.NoteRead], tags=["notes"])
