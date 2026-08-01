@@ -8,9 +8,28 @@ behind the AI_MODE environment variable; it is intentionally NOT required.
 import math
 import os
 import re
-from typing import List
+from typing import List, Optional
+
+import requests
 
 AI_MODE = os.getenv("AI_MODE", "mock")
+
+# ---------------------------------------------------------------------------
+# Optional real semantic search: Google Gemini embeddings.
+#
+# If GEMINI_API_KEY is unset, every function below that touches Gemini
+# simply isn't called - main.py checks GEMINI_API_KEY itself and falls back
+# to search_notes_dynamic() (TF-IDF, fully offline, free) automatically.
+# Nothing here breaks the app for anyone who hasn't set up a key.
+# ---------------------------------------------------------------------------
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_EMBED_MODEL = "models/gemini-embedding-001"
+GEMINI_EMBED_URL = (
+    f"https://generativelanguage.googleapis.com/v1beta/{GEMINI_EMBED_MODEL}:embedContent"
+)
+# 768 is Google's recommended truncation of the model's native 3072-dim
+# output - smaller/faster to store and compare with negligible quality loss.
+GEMINI_OUTPUT_DIMENSIONS = 768
 
 # ---------------------------------------------------------------------------
 # Sample notes dataset (copied verbatim from the assignment)
@@ -247,3 +266,57 @@ def search_notes_dynamic(query: str, notes_list: List[dict]) -> List[dict]:
 
     results.sort(key=lambda item: item["score"], reverse=True)
     return results
+
+
+# ---------------------------------------------------------------------------
+# Real semantic search: Google Gemini embeddings (gemini-embedding-001).
+#
+# This is what actually closes the gap TF-IDF can't: embeddings place text
+# in a meaning-based vector space, so "car" and "automobile" land close
+# together even though they share no letters. TF-IDF can never do that -
+# it only counts literal words. Gemini's free tier covers a course
+# project's usage comfortably (see README for how to get a key).
+# ---------------------------------------------------------------------------
+def gemini_embed(text: str, task_type: str) -> Optional[List[float]]:
+    """Call Gemini's embedContent endpoint for one piece of text.
+
+    task_type is "RETRIEVAL_QUERY" for a search query, or
+    "RETRIEVAL_DOCUMENT" for a note being indexed - Gemini optimizes the
+    embedding differently for each role, which measurably improves search
+    relevance versus embedding both the same way.
+
+    Returns the embedding vector, or None on ANY failure (no key configured,
+    network error, bad response, rate limit, etc.) - callers must treat None
+    as "fall back to TF-IDF", never as an exception to propagate. A live
+    student-facing search box should never 500 just because a third-party
+    API had a bad moment.
+    """
+    if not GEMINI_API_KEY or not text.strip():
+        return None
+
+    try:
+        response = requests.post(
+            GEMINI_EMBED_URL,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": GEMINI_API_KEY,
+            },
+            json={
+                "content": {"parts": [{"text": text}]},
+                "taskType": task_type,
+                "outputDimensionality": GEMINI_OUTPUT_DIMENSIONS,
+            },
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        # Singular `content` input -> {"embedding": {"values": [...]}}.
+        values = payload.get("embedding", {}).get("values")
+        if not values:
+            return None
+        return [float(v) for v in values]
+    except (requests.RequestException, ValueError, KeyError, TypeError) as error:
+        # Never crash the request over a third-party API hiccup - log and
+        # let the caller fall back to TF-IDF instead.
+        print(f"[ai_service] Gemini embed call failed, falling back to TF-IDF: {error}")
+        return None
