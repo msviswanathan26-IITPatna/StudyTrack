@@ -60,10 +60,19 @@
 
     <div class="ai-block">
       <h3>Search Notes</h3>
-      <input id="note-query" type="text" placeholder="Search your saved notes...">
+      <p class="hint">Assignment demo search: fixed 5-note sample set, mock word-vector matching.</p>
+      <input id="note-query" type="text" placeholder="e.g. binary search algorithm">
       <button id="search-notes-btn" type="button">Search Notes</button>
-      <p id="search-mode-label" class="hint"></p>
       <ol id="search-results"></ol>
+    </div>
+
+    <div class="ai-block">
+      <h3>Search My Notes</h3>
+      <p class="hint">Real search over everything you've saved above - semantic (Gemini) when configured, keyword (TF-IDF) otherwise.</p>
+      <input id="my-notes-query" type="text" placeholder="Search your saved notes...">
+      <button id="search-my-notes-btn" type="button">Search My Notes</button>
+      <p id="search-mode-label" class="hint"></p>
+      <ol id="my-notes-search-results"></ol>
     </div>
   </section>
 
