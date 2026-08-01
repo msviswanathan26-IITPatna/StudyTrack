@@ -280,10 +280,8 @@ document.getElementById("notes-list").addEventListener("click", async (event) =>
 });
 
 // ---------------------------------------------------------------------------
-// AI Helper - Search Notes. Backend picks the engine per request:
-//   "semantic" -> real Gemini embeddings (catches meaning/synonyms)
-//   "keyword"  -> hand-rolled TF-IDF fallback (no key configured, or Gemini
-//                 call failed) - always works, never breaks the search box.
+// AI Helper - Search Notes. Assignment-spec endpoint: fixed 5-note demo
+// list, mock word-vector matching, plain array response.
 // ---------------------------------------------------------------------------
 document.getElementById("search-notes-btn").addEventListener("click", async () => {
   const query = document.getElementById("note-query").value;
@@ -294,9 +292,45 @@ document.getElementById("search-notes-btn").addEventListener("click", async () =
     if (!response.ok) {
       throw new Error(`Backend responded with status ${response.status}`);
     }
-    const { mode, results } = await response.json();
+    const results = await response.json();
 
     const list = document.getElementById("search-results");
+    list.replaceChildren();
+    for (const result of results) {
+      const item = document.createElement("li");
+      const score = document.createElement("span");
+      score.className = "score-badge";
+      score.textContent = `[score ${result.score}] `;
+      const text = document.createElement("span");
+      text.textContent = result.text;
+      item.append(score, text);
+      list.appendChild(item);
+    }
+    clearError();
+  } catch (error) {
+    showError("Could not reach the StudyTrack AI assistant. Is the server running?");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// AI Helper - Search My Notes. Real feature: persistent notes, backend
+// picks the engine per request:
+//   "semantic" -> real Gemini embeddings (catches meaning/synonyms)
+//   "keyword"  -> hand-rolled TF-IDF fallback (no key configured, or Gemini
+//                 call failed) - always works, never breaks the search box.
+// ---------------------------------------------------------------------------
+document.getElementById("search-my-notes-btn").addEventListener("click", async () => {
+  const query = document.getElementById("my-notes-query").value;
+  try {
+    const response = await fetch(
+      `${API_BASE}/notes/search?query=${encodeURIComponent(query)}`
+    );
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const { mode, results } = await response.json();
+
+    const list = document.getElementById("my-notes-search-results");
     list.replaceChildren();
 
     const modeLabel = document.getElementById("search-mode-label");
