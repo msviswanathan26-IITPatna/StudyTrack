@@ -280,7 +280,10 @@ document.getElementById("notes-list").addEventListener("click", async (event) =>
 });
 
 // ---------------------------------------------------------------------------
-// AI Helper - Search Notes (TF-IDF + cosine similarity over YOUR saved notes)
+// AI Helper - Search Notes. Backend picks the engine per request:
+//   "semantic" -> real Gemini embeddings (catches meaning/synonyms)
+//   "keyword"  -> hand-rolled TF-IDF fallback (no key configured, or Gemini
+//                 call failed) - always works, never breaks the search box.
 // ---------------------------------------------------------------------------
 document.getElementById("search-notes-btn").addEventListener("click", async () => {
   const query = document.getElementById("note-query").value;
@@ -291,10 +294,17 @@ document.getElementById("search-notes-btn").addEventListener("click", async () =
     if (!response.ok) {
       throw new Error(`Backend responded with status ${response.status}`);
     }
-    const results = await response.json();
+    const { mode, results } = await response.json();
 
     const list = document.getElementById("search-results");
     list.replaceChildren();
+
+    const modeLabel = document.getElementById("search-mode-label");
+    modeLabel.textContent =
+      mode === "semantic"
+        ? "Semantic search (Gemini embeddings)"
+        : "Keyword search (TF-IDF)";
+
     for (const result of results) {
       const item = document.createElement("li");
       const score = document.createElement("span");
