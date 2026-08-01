@@ -112,7 +112,21 @@ The course count is computed with a **SQLAlchemy aggregate**: `db.query(func.cou
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | POST | `/assistant/summarize` | `{"text": "<raw notes>"}` | `200` `{"topic": str, "key_points": [str], "difficulty": "easy"\|"medium"\|"hard"}` — always exactly these three keys |
-| GET | `/assistant/search` | `?query=<text>` | `200` all five notes annotated with `score`, sorted descending (original id order when the query embeds to all zeros) |
+| GET | `/assistant/search` | `?query=<text>` | `200` every saved note annotated with `score`, sorted descending (original id order when the query matches no words in any note) |
+
+### Notes (post-assignment upgrade — persistent, searchable "anything")
+
+The original AI Helper search only worked over a hardcoded 5-note list and a fixed 12-word vocabulary (`sort`, `search`, `binary`, ... — assignment-mock-mode requirement). That original code path still exists in `ai_service.py` (`search_notes`, `mock_embed`, the fixed `notes` list) for reference, but the live app now uses a real, student-addable Notes feature instead:
+
+| Method | Path | Request body | Response |
+|---|---|---|---|
+| POST | `/notes/` | `{"text": str}` | `201` created note `{id, text}`; `422` if text is empty/whitespace-only |
+| GET | `/notes/` | — | `200` list of every saved note, oldest first |
+| DELETE | `/notes/{id}` | — | `204` on success; `404` if not found |
+
+`GET /assistant/search?query=<text>` now runs over **every note currently in the database** — not a fixed list. It builds a TF-IDF (term-frequency / inverse-document-frequency) vector space from whatever notes exist at request time, hand-rolled in `ai_service.py` (`_build_vocabulary`, `_term_frequencies`, `_inverse_document_frequencies`, `_tfidf_vector`, `search_notes_dynamic`), and re-uses the same hand-written `cosine_similarity()` from the original assignment. Because the vocabulary is rebuilt from live notes on every call, a student can save a note on any topic — not just algorithms/SQL/FastAPI — and search will find it immediately. Still zero network calls, still free, still fully deterministic for a given note set.
+
+On first startup the database seeds the same 5 original demo notes (via `seed_notes_if_empty` in `seed_data.py`) so nothing is lost — they now just live in the database instead of hardcoded in Python, and students can add to them from the **My Notes** block in the AI Helper panel.
 
 ---
 
