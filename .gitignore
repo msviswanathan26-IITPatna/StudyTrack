@@ -1,0 +1,20 @@
+# Environment / secrets
+.env
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+
+# SQLite database (recreated + reseeded automatically on first startup)
+backend/studytrack.db
+
+# Editor/OS noise
+.vscode/
+.idea/
+.DS_Store

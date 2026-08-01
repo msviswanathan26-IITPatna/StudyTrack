@@ -1,0 +1,236 @@
+// StudyTrack dashboard - single-process run mode: relative paths hit the
+// same FastAPI server that serves this page. (Two-process mode would set
+// API_BASE = "http://localhost:8000" instead.)
+const API_BASE = "";
+
+// ---------------------------------------------------------------------------
+// Error banner helpers (visible on-page message, never just console/alert)
+// ---------------------------------------------------------------------------
+function showError(message) {
+  const banner = document.getElementById("error-banner");
+  banner.textContent = message;
+  banner.classList.add("visible");
+}
+
+function clearError() {
+  const banner = document.getElementById("error-banner");
+  banner.textContent = "";
+  banner.classList.remove("visible");
+}
+
+// ---------------------------------------------------------------------------
+// Student card factory - built with document.createElement, not innerHTML
+// ---------------------------------------------------------------------------
+function createStudentCard(student) {
+  const card = document.createElement("article");
+  card.className = "student-card";
+  card.dataset.id = student.id;
+
+  const name = document.createElement("h3");
+  name.textContent = student.name;
+
+  const email = document.createElement("p");
+  email.textContent = student.email;
+
+  const ageText = document.createElement("p");
+  ageText.className = "age-text";
+  ageText.textContent = `Age: ${student.age}`;
+
+  const ageInput = document.createElement("input");
+  ageInput.type = "number";
+  ageInput.min = "1";
+  ageInput.value = student.age;
+  ageInput.className = "age-input";
+
+  const saveButton = document.createElement("button");
+  saveButton.type = "button";
+  saveButton.className = "save-age-btn";
+  saveButton.textContent = "Save Age";
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "delete-btn";
+  deleteButton.textContent = "Delete";
+
+  card.append(name, email, ageText, ageInput, saveButton, deleteButton);
+  return card;
+}
+
+// ---------------------------------------------------------------------------
+// Initial roster load
+// ---------------------------------------------------------------------------
+async function loadRoster() {
+  try {
+    const response = await fetch(`${API_BASE}/students/`);
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const students = await response.json();
+    const list = document.getElementById("roster-list");
+    list.replaceChildren();
+    for (const student of students) {
+      list.appendChild(createStudentCard(student));
+    }
+    clearError();
+  } catch (error) {
+    showError("Could not reach the StudyTrack backend. Is the server running?");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ONE delegated listener on #roster-list handles every Save Age / Delete
+// ---------------------------------------------------------------------------
+document.getElementById("roster-list").addEventListener("click", async (event) => {
+  const card = event.target.closest(".student-card");
+  if (!card) return;
+  const studentId = card.dataset.id;
+
+  if (event.target.classList.contains("save-age-btn")) {
+    const newAge = Number(card.querySelector(".age-input").value);
+    try {
+      const response = await fetch(`${API_BASE}/students/${studentId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ age: newAge }),
+      });
+      if (!response.ok) {
+        throw new Error(`Backend responded with status ${response.status}`);
+      }
+      const updated = await response.json();
+      card.querySelector(".age-text").textContent = `Age: ${updated.age}`;
+      clearError();
+    } catch (error) {
+      showError("Could not save the new age. Check the value and that the backend is running.");
+    }
+  } else if (event.target.classList.contains("delete-btn")) {
+    try {
+      const response = await fetch(`${API_BASE}/students/${studentId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(`Backend responded with status ${response.status}`);
+      }
+      card.remove();
+      clearError();
+    } catch (error) {
+      showError("Could not delete this student. Is the StudyTrack backend running?");
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Add-student form: POST, then append the echoed record without a reload
+// ---------------------------------------------------------------------------
+document.getElementById("student-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const payload = {
+    name: document.getElementById("name-input").value.trim(),
+    email: document.getElementById("email-input").value.trim(),
+    age: Number(document.getElementById("age-form-input").value),
+  };
+  try {
+    const response = await fetch(`${API_BASE}/students/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      if (response.status === 409) {
+        showError("A student with this email already exists.");
+      } else if (response.status === 422) {
+        showError("Invalid input: the email needs an '@' and age must be a positive number.");
+      } else {
+        showError(`Could not add the student (status ${response.status}).`);
+      }
+      return;
+    }
+    const created = await response.json();
+    document.getElementById("roster-list").appendChild(createStudentCard(created));
+    event.target.reset();
+    clearError();
+  } catch (error) {
+    showError("Could not reach the StudyTrack backend. Is the server running?");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// AI Helper - Summarize Notes
+// ---------------------------------------------------------------------------
+document.getElementById("summarize-btn").addEventListener("click", async () => {
+  const text = document.getElementById("notes-input").value;
+  try {
+    const response = await fetch(`${API_BASE}/assistant/summarize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text }),
+    });
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const summary = await response.json();
+
+    const container = document.getElementById("summary-result");
+    container.replaceChildren();
+
+    const topic = document.createElement("p");
+    topic.textContent = `Topic: ${summary.topic}`;
+
+    const difficulty = document.createElement("p");
+    difficulty.textContent = `Difficulty: ${summary.difficulty}`;
+
+    const pointsTitle = document.createElement("p");
+    pointsTitle.textContent = "Key points:";
+
+    const pointsList = document.createElement("ul");
+    for (const point of summary.key_points) {
+      const item = document.createElement("li");
+      item.textContent = point;
+      pointsList.appendChild(item);
+    }
+    if (summary.key_points.length === 0) {
+      const item = document.createElement("li");
+      item.textContent = "(no sentences found in the input)";
+      pointsList.appendChild(item);
+    }
+
+    container.append(topic, difficulty, pointsTitle, pointsList);
+    clearError();
+  } catch (error) {
+    showError("Could not reach the StudyTrack AI assistant. Is the server running?");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// AI Helper - Search Notes (semantic search with mock embeddings)
+// ---------------------------------------------------------------------------
+document.getElementById("search-notes-btn").addEventListener("click", async () => {
+  const query = document.getElementById("note-query").value;
+  try {
+    const response = await fetch(
+      `${API_BASE}/assistant/search?query=${encodeURIComponent(query)}`
+    );
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const results = await response.json();
+
+    const list = document.getElementById("search-results");
+    list.replaceChildren();
+    for (const result of results) {
+      const item = document.createElement("li");
+      const score = document.createElement("span");
+      score.className = "score-badge";
+      score.textContent = `[score ${result.score}] `;
+      const text = document.createElement("span");
+      text.textContent = result.text;
+      item.append(score, text);
+      list.appendChild(item);
+    }
+    clearError();
+  } catch (error) {
+    showError("Could not reach the StudyTrack AI assistant. Is the server running?");
+  }
+});
+
+// Kick off the initial load.
+loadRoster();

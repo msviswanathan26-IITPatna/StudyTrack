@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StudyTrack</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>StudyTrack Dashboard</h1>
+    <nav>
+      <a href="#roster-list">Roster</a>
+      <a href="#add-student">Add Student</a>
+      <a href="#ai-helper">AI Helper</a>
+    </nav>
+  </header>
+
+  <div id="error-banner" role="alert"></div>
+
+  <section id="roster-list" aria-label="Student roster">
+    <!-- Student cards are rendered here by app.js via document.createElement -->
+  </section>
+
+  <section id="add-student">
+    <h2>Add a Student</h2>
+    <form id="student-form">
+      <label for="name-input">Name</label>
+      <input id="name-input" name="name" type="text" placeholder="Full name" required>
+
+      <label for="email-input">Email</label>
+      <!-- type="text" on purpose: lets the backend's custom @-validator
+           demonstrate its 422 instead of the browser pre-blocking it -->
+      <input id="email-input" name="email" type="text" placeholder="name@example.com" required>
+
+      <label for="age-form-input">Age</label>
+      <input id="age-form-input" name="age" type="number" min="1" placeholder="Age" required>
+
+      <button type="submit">Add Student</button>
+    </form>
+  </section>
+
+  <section id="ai-helper">
+    <h2>AI Helper</h2>
+
+    <div class="ai-block">
+      <h3>Summarize Notes</h3>
+      <textarea id="notes-input" rows="6" placeholder="Paste your raw study notes here..."></textarea>
+      <button id="summarize-btn" type="button">Summarize</button>
+      <div id="summary-result"></div>
+    </div>
+
+    <div class="ai-block">
+      <h3>Search Notes</h3>
+      <input id="note-query" type="text" placeholder="e.g. binary search algorithm">
+      <button id="search-notes-btn" type="button">Search Notes</button>
+      <ol id="search-results"></ol>
+    </div>
+  </section>
+
+  <footer>
+    <p>StudyTrack &mdash; Trainee Enablement, internal tooling.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
