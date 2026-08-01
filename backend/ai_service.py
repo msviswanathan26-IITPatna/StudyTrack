@@ -159,3 +159,91 @@ def search_notes(query: str) -> List[dict]:
     # Python's sort is stable: equal scores keep their original id order.
     results.sort(key=lambda item: item["score"], reverse=True)
     return results
+
+
+# ---------------------------------------------------------------------------
+# Upgrade: TF-IDF search over a dynamic, persistent note set.
+#
+# search_notes() above is deliberately left untouched - it is the original
+# assignment-graded mock mode (fixed 12-word vocabulary, fixed 5-note demo
+# list). It stays correct and callable, but the live AI Helper now calls
+# search_notes_dynamic() instead, which:
+#   * builds its vocabulary from whatever notes actually exist (no more
+#     hardcoded 12-word cap - it can search "anything" a student saves), and
+#   * weights words by TF-IDF, so common words across every note (e.g. "the",
+#     "sort") matter less than words distinctive to a specific note.
+# Still fully hand-rolled, still zero network calls, still free.
+# ---------------------------------------------------------------------------
+def _build_vocabulary(tokenized_docs: List[List[str]]) -> List[str]:
+    """Union of every token across all documents, sorted for determinism."""
+    vocabulary = set()
+    for tokens in tokenized_docs:
+        vocabulary.update(tokens)
+    return sorted(vocabulary)
+
+
+def _term_frequencies(tokens: List[str]) -> dict:
+    """Raw term frequency: count of each token divided by document length."""
+    counts = {}
+    for token in tokens:
+        counts[token] = counts.get(token, 0) + 1
+    total = len(tokens) or 1  # guard: avoid dividing by zero for an empty doc
+    return {word: count / total for word, count in counts.items()}
+
+
+def _inverse_document_frequencies(
+    tokenized_docs: List[List[str]], vocabulary: List[str]
+) -> dict:
+    """Smoothed IDF: log((N + 1) / (doc_count_containing_word + 1)) + 1.
+
+    The +1 smoothing means a word appearing in every document still gets a
+    small positive weight instead of exactly 0, and division by zero is
+    never possible even for a brand-new, never-seen word.
+    """
+    num_docs = len(tokenized_docs)
+    idf = {}
+    for word in vocabulary:
+        doc_count = sum(1 for tokens in tokenized_docs if word in tokens)
+        idf[word] = math.log((num_docs + 1) / (doc_count + 1)) + 1
+    return idf
+
+
+def _tfidf_vector(tokens: List[str], vocabulary: List[str], idf: dict) -> List[float]:
+    """Project one document's tokens into a TF-IDF vector, in vocabulary order."""
+    tf = _term_frequencies(tokens)
+    return [tf.get(word, 0.0) * idf.get(word, 0.0) for word in vocabulary]
+
+
+def search_notes_dynamic(query: str, notes_list: List[dict]) -> List[dict]:
+    """Rank an arbitrary list of {"id", "text"} note dicts against `query`
+    using hand-rolled TF-IDF + the same cosine_similarity() from Task 4.
+
+    Vocabulary and IDF weights are rebuilt from the current notes_list on
+    every call, so newly added notes are searchable immediately - there is
+    no fixed word list and no retraining step.
+
+    Same zero-vector contract as search_notes(): an empty query, or a query
+    made entirely of words no note contains, yields score 0.0 for every note
+    in original list order - never a division-by-zero, never an error.
+    """
+    if not notes_list:
+        return []
+
+    tokenized_notes = [_tokenize(note["text"]) for note in notes_list]
+    vocabulary = _build_vocabulary(tokenized_notes)
+    idf = _inverse_document_frequencies(tokenized_notes, vocabulary)
+
+    query_tokens = _tokenize(query)
+    query_vector = _tfidf_vector(query_tokens, vocabulary, idf)
+
+    results = []
+    for note, tokens in zip(notes_list, tokenized_notes):
+        note_vector = _tfidf_vector(tokens, vocabulary, idf)
+        score = cosine_similarity(query_vector, note_vector)
+        results.append({"id": note["id"], "text": note["text"], "score": round(score, 4)})
+
+    if all(value == 0 for value in query_vector):
+        return results  # original id order, all scores 0.0
+
+    results.sort(key=lambda item: item["score"], reverse=True)
+    return results

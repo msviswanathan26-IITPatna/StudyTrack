@@ -201,7 +201,86 @@ document.getElementById("summarize-btn").addEventListener("click", async () => {
 });
 
 // ---------------------------------------------------------------------------
-// AI Helper - Search Notes (semantic search with mock embeddings)
+// AI Helper - My Notes (persistent notes, saved to the database)
+// ---------------------------------------------------------------------------
+function createNoteListItem(note) {
+  const item = document.createElement("li");
+  item.dataset.id = note.id;
+
+  const text = document.createElement("span");
+  text.textContent = note.text;
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "delete-note-btn";
+  deleteButton.textContent = "Delete";
+
+  item.append(text, deleteButton);
+  return item;
+}
+
+async function loadNotes() {
+  try {
+    const response = await fetch(`${API_BASE}/notes/`);
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const savedNotes = await response.json();
+    const list = document.getElementById("notes-list");
+    list.replaceChildren();
+    for (const note of savedNotes) {
+      list.appendChild(createNoteListItem(note));
+    }
+    clearError();
+  } catch (error) {
+    showError("Could not load your saved notes. Is the StudyTrack backend running?");
+  }
+}
+
+document.getElementById("save-note-btn").addEventListener("click", async () => {
+  const textarea = document.getElementById("note-save-input");
+  const text = textarea.value.trim();
+  if (!text) {
+    showError("Type something before saving a note.");
+    return;
+  }
+  try {
+    const response = await fetch(`${API_BASE}/notes/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const created = await response.json();
+    document.getElementById("notes-list").appendChild(createNoteListItem(created));
+    textarea.value = "";
+    clearError();
+  } catch (error) {
+    showError("Could not save the note. Is the StudyTrack backend running?");
+  }
+});
+
+// ONE delegated listener on #notes-list handles every Delete button.
+document.getElementById("notes-list").addEventListener("click", async (event) => {
+  if (!event.target.classList.contains("delete-note-btn")) return;
+  const item = event.target.closest("li");
+  const noteId = item.dataset.id;
+  try {
+    const response = await fetch(`${API_BASE}/notes/${noteId}`, { method: "DELETE" });
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    item.remove();
+    clearError();
+  } catch (error) {
+    showError("Could not delete this note. Is the StudyTrack backend running?");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// AI Helper - Search Notes (TF-IDF + cosine similarity over YOUR saved notes)
 // ---------------------------------------------------------------------------
 document.getElementById("search-notes-btn").addEventListener("click", async () => {
   const query = document.getElementById("note-query").value;
@@ -234,3 +313,4 @@ document.getElementById("search-notes-btn").addEventListener("click", async () =
 
 // Kick off the initial load.
 loadRoster();
+loadNotes();

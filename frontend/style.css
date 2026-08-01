@@ -155,6 +155,35 @@ button:hover {
   color: #10243e;
 }
 
+.ai-block .hint {
+  font-size: 0.85rem;
+  color: #5b6a7f;
+  margin: 4px 0 8px 0;
+}
+
+#notes-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0 0;
+}
+
+#notes-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  margin: 4px 0;
+  border: 1px solid #d7dde6;
+  border-radius: 4px;
+  background: #fbfcfe;
+}
+
+#notes-list li button {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
 footer {
   padding: 16px 24px;
   color: #5b6a7f;

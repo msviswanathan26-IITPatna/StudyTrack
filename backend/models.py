@@ -1,7 +1,9 @@
-"""SQLAlchemy ORM models: Student and Course (one Course row = one enrollment)."""
+"""SQLAlchemy ORM models: Student, Course (one Course row = one enrollment),
+and Note (persistent study notes searchable via the AI Helper)."""
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Integer, String
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 
 from .database import Base
 
@@ -34,3 +36,15 @@ class Course(Base):
 
     # course.student -> the owning student
     student = relationship("Student", back_populates="courses")
+
+
+class Note(Base):
+    """A saved study note. Persistent (unlike the old hardcoded 5-note demo
+    list), so the AI Helper's semantic search can run over real content
+    students actually add."""
+
+    __tablename__ = "notes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    text = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

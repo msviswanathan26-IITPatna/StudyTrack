@@ -87,3 +87,27 @@ class SummarizeResponse(BaseModel):
     topic: str
     key_points: List[str]
     difficulty: str
+
+
+# ---------------------------------------------------------------------------
+# Note schemas (persistent notes searched by the AI Helper)
+# ---------------------------------------------------------------------------
+class NoteCreate(BaseModel):
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def text_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("note text cannot be empty")
+        return value
+
+
+class NoteRead(BaseModel):
+    id: int
+    text: str
+    model_config = ConfigDict(from_attributes=True)
+
+
+class NoteSearchResult(NoteRead):
+    score: float
