@@ -112,7 +112,7 @@ The course count is computed with a **SQLAlchemy aggregate**: `db.query(func.cou
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | POST | `/assistant/summarize` | `{"text": "<raw notes>"}` | `200` `{"topic": str, "key_points": [str], "difficulty": "easy"\|"medium"\|"hard"}` — always exactly these three keys |
-| GET | `/assistant/search` | `?query=<text>` | `200` every saved note annotated with `score`, sorted descending (original id order when the query matches no words in any note) |
+| GET | `/assistant/search` | `?query=<text>` | `200` `{"mode": "semantic"\|"keyword", "results": [{id, text, score}, ...]}`, sorted by `score` descending |
 
 ### Notes (post-assignment upgrade — persistent, searchable "anything")
 
@@ -127,6 +127,27 @@ The original AI Helper search only worked over a hardcoded 5-note list and a fix
 `GET /assistant/search?query=<text>` now runs over **every note currently in the database** — not a fixed list. It builds a TF-IDF (term-frequency / inverse-document-frequency) vector space from whatever notes exist at request time, hand-rolled in `ai_service.py` (`_build_vocabulary`, `_term_frequencies`, `_inverse_document_frequencies`, `_tfidf_vector`, `search_notes_dynamic`), and re-uses the same hand-written `cosine_similarity()` from the original assignment. Because the vocabulary is rebuilt from live notes on every call, a student can save a note on any topic — not just algorithms/SQL/FastAPI — and search will find it immediately. Still zero network calls, still free, still fully deterministic for a given note set.
 
 On first startup the database seeds the same 5 original demo notes (via `seed_notes_if_empty` in `seed_data.py`) so nothing is lost — they now just live in the database instead of hardcoded in Python, and students can add to them from the **My Notes** block in the AI Helper panel.
+
+### Semantic search (Google Gemini embeddings, optional)
+
+TF-IDF only matches literal shared words — it can't tell that "car" and "automobile" mean the same thing. Setting the `GEMINI_API_KEY` environment variable upgrades `GET /assistant/search` to real semantic search using Google's `gemini-embedding-001` model, which understands meaning rather than counting words. No code change needed — it's a pure environment-variable toggle:
+
+- **`GEMINI_API_KEY` unset (default):** search runs on the hand-rolled TF-IDF engine described above. Fully offline, free, zero external calls. Response: `{"mode": "keyword", "results": [...]}`.
+- **`GEMINI_API_KEY` set:** the query and every note are embedded via Gemini's `embedContent` endpoint (`taskType: RETRIEVAL_QUERY` for the query, `RETRIEVAL_DOCUMENT` for notes — Gemini optimizes each differently, which measurably improves relevance), then ranked with the same hand-written `cosine_similarity()`. Response: `{"mode": "semantic", "results": [...]}`.
+
+**Resilience — search never breaks:** if the Gemini call fails for any reason (missing/invalid key, network error, rate limit, malformed response), `ai_service.gemini_embed()` catches it and returns `None`; the search endpoint then falls back to TF-IDF for that entire request rather than partially failing or crashing. This is deliberately an all-or-nothing fallback per request (never a mix of semantic and keyword scores in one response), which is easier to reason about and debug.
+
+**Caching:** each note's embedding is computed once and cached in `Note.embedding` (a JSON-encoded vector) — on note creation if a key is configured, or lazily on first search otherwise (`_search_notes_semantic` in `main.py` backfills and persists it). Only the query is re-embedded on every search. A lightweight migration (`run_lightweight_migrations()` in `database.py`, an `ALTER TABLE notes ADD COLUMN embedding TEXT` guarded by a `PRAGMA table_info` check) adds this column automatically on startup for databases created before this feature existed — no manual migration step, no data loss.
+
+**Getting a free API key:** visit https://aistudio.google.com/apikey, sign in with a Google account, and generate a key — the Free usage tier requires no billing setup and comfortably covers a course project's search volume. Set it as an environment variable, never commit it:
+
+```bash
+# local development
+export GEMINI_API_KEY="your-key-here"
+uvicorn backend.main:app --reload --port 8000
+
+# VPS (systemd) - add one line to the service file, see Deployment below
+```
 
 ---
 
@@ -221,6 +242,45 @@ OUTPUT FORMAT: {"topic": "...", "key_points": ["...", "..."], "difficulty": "...
 NOTES:
 <raw_text pasted here>
 ```
+
+---
+
+## Deployment (VPS, systemd + nginx)
+
+The app also runs unattended on a VPS behind nginx via a systemd service. To enable semantic search there, add the API key to the service's environment rather than a `.env` file (simpler with systemd, and it's never written to disk in the repo either way):
+
+```ini
+# /etc/systemd/system/studytrack.service
+[Unit]
+Description=StudyTrack FastAPI app
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/studytrack
+Environment="GEMINI_API_KEY=your-key-here"
+ExecStart=/opt/studytrack/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+After editing the unit file:
+
+```bash
+systemctl daemon-reload
+systemctl restart studytrack
+```
+
+To ship a code update from this repo to the VPS:
+
+```bash
+cd /opt/studytrack
+git pull origin main
+systemctl restart studytrack
+```
+
+The `embedding` column migration and the 5-note seed both run automatically on startup — no manual database step needed either way.
 
 ---
 
