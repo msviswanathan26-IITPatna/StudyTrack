@@ -48,3 +48,9 @@ class Note(Base):
     id = Column(Integer, primary_key=True, index=True)
     text = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # JSON-encoded Gemini embedding vector, cached so search doesn't have to
+    # re-call the API for every note on every search. NULL when no
+    # GEMINI_API_KEY is configured, or when the embed call hasn't succeeded
+    # yet - lazily backfilled the first time this note is searched.
+    embedding = Column(Text, nullable=True)

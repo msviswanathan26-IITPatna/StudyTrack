@@ -121,3 +121,10 @@ def create_note(db: Session, note: schemas.NoteCreate) -> models.Note:
 def delete_note(db: Session, db_note: models.Note) -> None:
     db.delete(db_note)
     db.commit()
+
+
+def update_note_embedding(db: Session, db_note: models.Note, embedding_json: str) -> None:
+    """Cache a note's Gemini embedding (already JSON-encoded by the caller)
+    so future searches don't have to re-embed this note every time."""
+    db_note.embedding = embedding_json
+    db.commit()

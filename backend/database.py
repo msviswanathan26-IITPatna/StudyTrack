@@ -19,3 +19,21 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
+
+
+def run_lightweight_migrations() -> None:
+    """Add columns that were introduced after a database already existed.
+
+    Base.metadata.create_all() only creates tables that are missing - it
+    never alters an existing table's columns. This app has no formal
+    migration framework (SQLite + a small project doesn't need Alembic), so
+    new columns are added here with a plain ALTER TABLE, guarded by a check
+    against PRAGMA table_info so it's a no-op once the column exists.
+    """
+    with engine.connect() as connection:
+        existing_columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(notes)")
+        }
+        if "embedding" not in existing_columns:
+            connection.exec_driver_sql("ALTER TABLE notes ADD COLUMN embedding TEXT")
+            connection.commit()
