@@ -12,6 +12,7 @@
     <nav>
       <a href="#roster-list">Roster</a>
       <a href="#add-student">Add Student</a>
+      <a href="#course-management">Courses</a>
       <a href="#ai-helper">AI Helper</a>
     </nav>
   </header>
@@ -37,6 +38,25 @@
       <input id="age-form-input" name="age" type="number" min="1" placeholder="Age" required>
 
       <button type="submit">Add Student</button>
+    </form>
+  </section>
+
+  <section id="course-management">
+    <h2>Enroll in a Course</h2>
+    <p class="hint">Each enrollment is one row in the Course table (a student may take the same course more than once, under a different enrollment). Enrollments also appear on each student's card in the Roster above.</p>
+    <form id="course-form">
+      <label for="course-student-select">Student</label>
+      <select id="course-student-select" name="student_id" required>
+        <option value="" disabled selected>Select a student...</option>
+      </select>
+
+      <label for="course-name-input">Course name</label>
+      <input id="course-name-input" name="course_name" type="text" placeholder="e.g. Data Structures" required>
+
+      <label for="course-credits-input">Credits (1-6)</label>
+      <input id="course-credits-input" name="credits" type="number" min="1" max="6" placeholder="Credits" required>
+
+      <button type="submit">Enroll</button>
     </form>
   </section>
 

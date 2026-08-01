@@ -52,8 +52,115 @@ function createStudentCard(student) {
   deleteButton.className = "delete-btn";
   deleteButton.textContent = "Delete";
 
-  card.append(name, email, ageText, ageInput, saveButton, deleteButton);
+  const coursesHeading = document.createElement("p");
+  coursesHeading.className = "courses-heading";
+  coursesHeading.textContent = "Courses:";
+
+  const courseList = document.createElement("ul");
+  courseList.className = "course-list";
+
+  card.append(name, email, ageText, ageInput, saveButton, deleteButton, coursesHeading, courseList);
   return card;
+}
+
+// ---------------------------------------------------------------------------
+// Course enrollments - grouped client-side from GET /courses/, rendered
+// into each student card's .course-list (populated after the roster loads).
+// ---------------------------------------------------------------------------
+let coursesByStudentId = {};
+
+function groupCoursesByStudent(courses) {
+  const grouped = {};
+  for (const course of courses) {
+    if (!grouped[course.student_id]) {
+      grouped[course.student_id] = [];
+    }
+    grouped[course.student_id].push(course);
+  }
+  return grouped;
+}
+
+function renderCourseList(card, studentId) {
+  const courseList = card.querySelector(".course-list");
+  courseList.replaceChildren();
+  const courses = coursesByStudentId[studentId] || [];
+
+  if (courses.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "no-courses";
+    empty.textContent = "No courses enrolled";
+    courseList.appendChild(empty);
+    return;
+  }
+
+  for (const course of courses) {
+    const item = document.createElement("li");
+    item.dataset.courseId = course.id;
+
+    const label = document.createElement("span");
+    label.textContent = `${course.course_name} (${course.credits} credits)`;
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "delete-course-btn";
+    removeButton.textContent = "Remove";
+
+    item.append(label, removeButton);
+    courseList.appendChild(item);
+  }
+}
+
+async function loadCourses() {
+  try {
+    const response = await fetch(`${API_BASE}/courses/`);
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`);
+    }
+    const courses = await response.json();
+    coursesByStudentId = groupCoursesByStudent(courses);
+    document.querySelectorAll(".student-card").forEach((card) => {
+      renderCourseList(card, Number(card.dataset.id));
+    });
+    clearError();
+  } catch (error) {
+    showError("Could not load course enrollments. Is the StudyTrack backend running?");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Enroll-in-course student <select> - kept in sync with the roster.
+// ---------------------------------------------------------------------------
+function populateStudentSelect(students) {
+  const select = document.getElementById("course-student-select");
+  select.replaceChildren();
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  placeholder.textContent = "Select a student...";
+  select.appendChild(placeholder);
+
+  for (const student of students) {
+    const option = document.createElement("option");
+    option.value = student.id;
+    option.textContent = `${student.name} (ID ${student.id})`;
+    select.appendChild(option);
+  }
+}
+
+function addStudentOption(student) {
+  const select = document.getElementById("course-student-select");
+  const option = document.createElement("option");
+  option.value = student.id;
+  option.textContent = `${student.name} (ID ${student.id})`;
+  select.appendChild(option);
+}
+
+function removeStudentOption(studentId) {
+  const select = document.getElementById("course-student-select");
+  const option = select.querySelector(`option[value="${studentId}"]`);
+  if (option) option.remove();
 }
 
 // ---------------------------------------------------------------------------
@@ -71,7 +178,9 @@ async function loadRoster() {
     for (const student of students) {
       list.appendChild(createStudentCard(student));
     }
+    populateStudentSelect(students);
     clearError();
+    await loadCourses(); // cards now exist, so course lists can be filled in
   } catch (error) {
     showError("Could not reach the StudyTrack backend. Is the server running?");
   }
@@ -111,9 +220,29 @@ document.getElementById("roster-list").addEventListener("click", async (event) =
         throw new Error(`Backend responded with status ${response.status}`);
       }
       card.remove();
+      removeStudentOption(studentId);
+      delete coursesByStudentId[studentId];
       clearError();
     } catch (error) {
       showError("Could not delete this student. Is the StudyTrack backend running?");
+    }
+  } else if (event.target.classList.contains("delete-course-btn")) {
+    const courseItem = event.target.closest("li");
+    const courseId = courseItem.dataset.courseId;
+    try {
+      const response = await fetch(`${API_BASE}/courses/${courseId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(`Backend responded with status ${response.status}`);
+      }
+      coursesByStudentId[studentId] = (coursesByStudentId[studentId] || []).filter(
+        (course) => String(course.id) !== String(courseId)
+      );
+      renderCourseList(card, Number(studentId));
+      clearError();
+    } catch (error) {
+      showError("Could not remove this course. Is the StudyTrack backend running?");
     }
   }
 });
@@ -145,7 +274,53 @@ document.getElementById("student-form").addEventListener("submit", async (event)
       return;
     }
     const created = await response.json();
-    document.getElementById("roster-list").appendChild(createStudentCard(created));
+    const newCard = createStudentCard(created);
+    document.getElementById("roster-list").appendChild(newCard);
+    coursesByStudentId[created.id] = [];
+    renderCourseList(newCard, created.id);
+    addStudentOption(created);
+    event.target.reset();
+    clearError();
+  } catch (error) {
+    showError("Could not reach the StudyTrack backend. Is the server running?");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Enroll-in-course form: POST /courses/, then update that student's card
+// ---------------------------------------------------------------------------
+document.getElementById("course-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const payload = {
+    course_name: document.getElementById("course-name-input").value.trim(),
+    credits: Number(document.getElementById("course-credits-input").value),
+    student_id: Number(document.getElementById("course-student-select").value),
+  };
+  try {
+    const response = await fetch(`${API_BASE}/courses/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      if (response.status === 422) {
+        showError("Invalid course: credits must be between 1 and 6.");
+      } else if (response.status === 404) {
+        showError("Selected student no longer exists.");
+      } else {
+        showError(`Could not enroll in course (status ${response.status}).`);
+      }
+      return;
+    }
+    const created = await response.json();
+    if (!coursesByStudentId[created.student_id]) {
+      coursesByStudentId[created.student_id] = [];
+    }
+    coursesByStudentId[created.student_id].push(created);
+    const card = document.querySelector(`.student-card[data-id="${created.student_id}"]`);
+    if (card) {
+      renderCourseList(card, created.student_id);
+    }
     event.target.reset();
     clearError();
   } catch (error) {

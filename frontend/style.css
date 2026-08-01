@@ -86,8 +86,50 @@ nav a:hover {
   margin: 6px 6px 0 0;
 }
 
-/* ---- forms / AI helper ---- */
+/* ---- course list nested inside each student card ---- */
+.student-card .courses-heading {
+  margin: 10px 0 2px 0;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: #33415c;
+}
+
+.student-card .course-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.student-card .course-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  margin: 3px 0;
+  border: 1px solid #d7dde6;
+  border-radius: 4px;
+  background: #ffffff;
+  font-size: 0.85rem;
+}
+
+.student-card .course-list li button {
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+}
+
+.student-card .course-list .no-courses {
+  border: none;
+  background: none;
+  color: #5b6a7f;
+  font-style: italic;
+  padding: 4px 0;
+}
+
+/* ---- forms / AI helper / course management ---- */
 #add-student,
+#course-management,
 #ai-helper {
   padding: 20px;
   margin: 24px;
@@ -96,13 +138,16 @@ nav a:hover {
   background: #ffffff;
 }
 
-#student-form label {
+#student-form label,
+#course-form label {
   display: block;
   margin-top: 10px;
   font-weight: 600;
 }
 
-#student-form input {
+#student-form input,
+#course-form input,
+#course-form select {
   padding: 8px;
   margin-top: 4px;
   width: 100%;
