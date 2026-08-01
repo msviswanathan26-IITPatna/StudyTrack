@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from . import ai_service, algorithms, crud, models, schemas
 from .database import Base, SessionLocal, engine
-from .seed_data import seed_if_empty
+from .seed_data import seed_if_empty, seed_notes_if_empty
 
 Base.metadata.create_all(bind=engine)
 
@@ -55,6 +55,7 @@ def seed_on_startup():
     db = SessionLocal()
     try:
         seed_if_empty(db)
+        seed_notes_if_empty(db)
     finally:
         db.close()
 
@@ -233,9 +234,35 @@ def summarize(payload: schemas.SummarizeRequest):
 
 
 @app.get("/assistant/search", tags=["assistant"])
-def assistant_search(query: str = ""):
-    """Semantic search: mock embeddings + hand-rolled cosine similarity."""
-    return ai_service.search_notes(query)
+def assistant_search(query: str = "", db: Session = Depends(get_db)):
+    """Semantic search over every persisted Note: hand-rolled TF-IDF vectors
+    + cosine similarity. Vocabulary is rebuilt from live notes on every
+    call, so newly saved notes are searchable immediately - not limited to
+    a fixed word list or a fixed demo set."""
+    notes = [{"id": n.id, "text": n.text} for n in crud.get_notes(db)]
+    return ai_service.search_notes_dynamic(query, notes)
+
+
+# ---------------------------------------------------------------------------
+# Notes CRUD - persistent study notes searched by the AI Helper above.
+# ---------------------------------------------------------------------------
+@app.post("/notes/", response_model=schemas.NoteRead, status_code=201, tags=["notes"])
+def create_note(note: schemas.NoteCreate, db: Session = Depends(get_db)):
+    return crud.create_note(db, note)
+
+
+@app.get("/notes/", response_model=List[schemas.NoteRead], tags=["notes"])
+def list_notes(db: Session = Depends(get_db)):
+    return crud.get_notes(db)
+
+
+@app.delete("/notes/{note_id}", status_code=204, tags=["notes"])
+def delete_note(note_id: int, db: Session = Depends(get_db)):
+    note = crud.get_note(db, note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    crud.delete_note(db, note)
+    return Response(status_code=204)
 
 
 # ---------------------------------------------------------------------------

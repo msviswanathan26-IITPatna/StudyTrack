@@ -51,8 +51,16 @@
     </div>
 
     <div class="ai-block">
+      <h3>My Notes</h3>
+      <p class="hint">Save any study note here - search below runs over everything you've saved, not a fixed list.</p>
+      <textarea id="note-save-input" rows="4" placeholder="Type a note to save..."></textarea>
+      <button id="save-note-btn" type="button">Save Note</button>
+      <ul id="notes-list"></ul>
+    </div>
+
+    <div class="ai-block">
       <h3>Search Notes</h3>
-      <input id="note-query" type="text" placeholder="e.g. binary search algorithm">
+      <input id="note-query" type="text" placeholder="Search your saved notes...">
       <button id="search-notes-btn" type="button">Search Notes</button>
       <ol id="search-results"></ol>
     </div>
