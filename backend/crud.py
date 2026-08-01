@@ -97,3 +97,27 @@ def update_course(
 def delete_course(db: Session, db_course: models.Course) -> None:
     db.delete(db_course)
     db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Notes (persistent, searched by the AI Helper)
+# ---------------------------------------------------------------------------
+def get_notes(db: Session) -> List[models.Note]:
+    return db.query(models.Note).order_by(models.Note.id).all()
+
+
+def get_note(db: Session, note_id: int) -> Optional[models.Note]:
+    return db.query(models.Note).filter(models.Note.id == note_id).first()
+
+
+def create_note(db: Session, note: schemas.NoteCreate) -> models.Note:
+    db_note = models.Note(text=note.text)
+    db.add(db_note)
+    db.commit()
+    db.refresh(db_note)
+    return db_note
+
+
+def delete_note(db: Session, db_note: models.Note) -> None:
+    db.delete(db_note)
+    db.commit()
