@@ -112,27 +112,30 @@ The course count is computed with a **SQLAlchemy aggregate**: `db.query(func.cou
 | Method | Path | Body / query | Response |
 |---|---|---|---|
 | POST | `/assistant/summarize` | `{"text": "<raw notes>"}` | `200` `{"topic": str, "key_points": [str], "difficulty": "easy"\|"medium"\|"hard"}` — always exactly these three keys |
-| GET | `/assistant/search` | `?query=<text>` | `200` `{"mode": "semantic"\|"keyword", "results": [{id, text, score}, ...]}`, sorted by `score` descending |
+| GET | `/assistant/search` | `?query=<text>` | `200` **flat array** `[{id, text, score}, ...]`, sorted by `score` descending, exactly the assignment spec's fixed 5-note mock mode |
+
+This endpoint is intentionally frozen to the assignment spec: `mock_embed` over the fixed 12-word vocabulary, the fixed 5-note `notes` list from `ai_service.py`, plain array response. It is never affected by anything saved through the Notes feature below — this is deliberate, so grading against the original spec stays reproducible no matter what else the app is used for.
 
 ### Notes (post-assignment upgrade — persistent, searchable "anything")
 
-The original AI Helper search only worked over a hardcoded 5-note list and a fixed 12-word vocabulary (`sort`, `search`, `binary`, ... — assignment-mock-mode requirement). That original code path still exists in `ai_service.py` (`search_notes`, `mock_embed`, the fixed `notes` list) for reference, but the live app now uses a real, student-addable Notes feature instead:
+A separate, real Notes feature sits alongside the graded assistant endpoints above, for actual day-to-day use:
 
 | Method | Path | Request body | Response |
 |---|---|---|---|
 | POST | `/notes/` | `{"text": str}` | `201` created note `{id, text}`; `422` if text is empty/whitespace-only |
 | GET | `/notes/` | — | `200` list of every saved note, oldest first |
 | DELETE | `/notes/{id}` | — | `204` on success; `404` if not found |
+| GET | `/notes/search` | `?query=<text>` | `200` `{"mode": "semantic"\|"keyword", "results": [{id, text, score}, ...]}`, sorted by `score` descending |
 
-`GET /assistant/search?query=<text>` now runs over **every note currently in the database** — not a fixed list. It builds a TF-IDF (term-frequency / inverse-document-frequency) vector space from whatever notes exist at request time, hand-rolled in `ai_service.py` (`_build_vocabulary`, `_term_frequencies`, `_inverse_document_frequencies`, `_tfidf_vector`, `search_notes_dynamic`), and re-uses the same hand-written `cosine_similarity()` from the original assignment. Because the vocabulary is rebuilt from live notes on every call, a student can save a note on any topic — not just algorithms/SQL/FastAPI — and search will find it immediately. Still zero network calls, still free, still fully deterministic for a given note set.
+`GET /notes/search?query=<text>` runs over **every note currently in the database** — not a fixed list. Its default engine is a hand-rolled TF-IDF (term-frequency / inverse-document-frequency) vector space, built from whatever notes exist at request time (`_build_vocabulary`, `_term_frequencies`, `_inverse_document_frequencies`, `_tfidf_vector`, `search_notes_dynamic` in `ai_service.py`), re-using the same hand-written `cosine_similarity()` from the assignment. Because the vocabulary is rebuilt from live notes on every call, a student can save a note on any topic — not just algorithms/SQL/FastAPI — and search will find it immediately. Still zero network calls, still free, still fully deterministic for a given note set.
 
-On first startup the database seeds the same 5 original demo notes (via `seed_notes_if_empty` in `seed_data.py`) so nothing is lost — they now just live in the database instead of hardcoded in Python, and students can add to them from the **My Notes** block in the AI Helper panel.
+On first startup the database seeds the same 5 original demo notes (via `seed_notes_if_empty` in `seed_data.py`) so nothing is lost — they now just live in the database too, and students can add more from the **My Notes** block in the AI Helper panel. The frontend exposes both search boxes side by side: **Search Notes** calls the frozen `/assistant/search` (assignment demo), **Search My Notes** calls `/notes/search` (the real feature).
 
 ### Semantic search (Google Gemini embeddings, optional)
 
-TF-IDF only matches literal shared words — it can't tell that "car" and "automobile" mean the same thing. Setting the `GEMINI_API_KEY` environment variable upgrades `GET /assistant/search` to real semantic search using Google's `gemini-embedding-001` model, which understands meaning rather than counting words. No code change needed — it's a pure environment-variable toggle:
+TF-IDF only matches literal shared words — it can't tell that "car" and "automobile" mean the same thing. Setting the `GEMINI_API_KEY` environment variable upgrades `GET /notes/search` to real semantic search using Google's `gemini-embedding-001` model, which understands meaning rather than counting words. No code change needed — it's a pure environment-variable toggle, and it never touches `/assistant/search`:
 
-- **`GEMINI_API_KEY` unset (default):** search runs on the hand-rolled TF-IDF engine described above. Fully offline, free, zero external calls. Response: `{"mode": "keyword", "results": [...]}`.
+- **`GEMINI_API_KEY` unset (default):** `/notes/search` runs on the hand-rolled TF-IDF engine described above. Fully offline, free, zero external calls. Response: `{"mode": "keyword", "results": [...]}`.
 - **`GEMINI_API_KEY` set:** the query and every note are embedded via Gemini's `embedContent` endpoint (`taskType: RETRIEVAL_QUERY` for the query, `RETRIEVAL_DOCUMENT` for notes — Gemini optimizes each differently, which measurably improves relevance), then ranked with the same hand-written `cosine_similarity()`. Response: `{"mode": "semantic", "results": [...]}`.
 
 **Resilience — search never breaks:** if the Gemini call fails for any reason (missing/invalid key, network error, rate limit, malformed response), `ai_service.gemini_embed()` catches it and returns `None`; the search endpoint then falls back to TF-IDF for that entire request rather than partially failing or crashing. This is deliberately an all-or-nothing fallback per request (never a mix of semantic and keyword scores in one response), which is easier to reason about and debug.
