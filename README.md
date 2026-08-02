@@ -160,13 +160,15 @@ uvicorn backend.main:app --reload --port 8000
 2. **Edit an age:** in Rohan Mehta's card, change the age input to `20` and click **Save Age**. Network tab shows `PATCH /students/2` with body `{"age": 20}`; backend log: `PATCH /students/2 HTTP/1.1" 200`; the card's `Age:` text updates in place. The listener is attached ONCE to `#roster-list` (event delegation via `event.target`), not per button.
 3. **Add a student:** submit the form with `Tanvi Desai / tanvi.desai@example.com / 22`. Network tab shows `POST /students/` (backend log: `POST /students/ HTTP/1.1" 201`); the response echoes the record with its new `id` (`9`) and a card appears without a page reload, built with `document.createElement` + `appendChild`.
 4. **Delete a student:** click **Delete** on that card. `DELETE /students/9` returns `204` (backend log: `DELETE /students/9 HTTP/1.1" 204`) and the card is removed from the DOM.
-5. **Failure handling:** stop uvicorn and click any button — the red `#error-banner` div appears with "Could not reach the StudyTrack backend. Is the server running?" (no `alert()`, not console-only).
-6. **Validation demos:**
+5. **Course Management UI (dashboard, not just the API):** the **Courses** section (linked from the header nav) has an **Enroll in a Course** form — pick a student from the dropdown, type a course name, set credits (1-6), submit. `POST /courses/` returns `201`; the newly enrolled course appears immediately under that student's own roster card, in a **Courses:** list, with no page reload. Click **Remove** on any course row to `DELETE /courses/{id}` (`204`) and it disappears from that card's list instantly. Deleting a student (step 4) cascades: all of that student's enrolled courses are removed from the database too (`relationship(..., cascade="all, delete-orphan")` on `Student.courses`), and their entries vanish from the UI along with the card.
+6. **Failure handling:** stop uvicorn and click any button — the red `#error-banner` div appears with "Could not reach the StudyTrack backend. Is the server running?" (no `alert()`, not console-only).
+7. **Validation demos:**
    - `POST /students/` with `{"name": "X", "email": "aditi.rao@example.com", "age": 30}` → `409` `{"detail": "A student with this email already exists"}` (handled IntegrityError path, not a crash).
    - `POST /students/` with `{"name": "X", "email": "no-at-sign", "age": 30}` → `422` from the custom `@field_validator` before the database is touched.
    - `GET /students/?min_age=20` → only the six seeded students aged >= 20.
    - `GET /students/999` → `404 {"detail": "Student not found"}`.
-7. **Course-count demo:** enroll one student twice — `POST /courses/` with `{"course_name": "Python Basics", "credits": 4, "student_id": 1}` then `{"course_name": "SQL Fundamentals", "credits": 3, "student_id": 1}` — and `GET /students/1/course-count` returns `{"student_id": 1, "course_count": 2}` via the SQL aggregate.
+   - Enrolling with credits outside 1-6 (e.g. `{"credits": 9}`) → `422`, surfaced in the Courses form as "Invalid course: credits must be between 1 and 6."
+8. **Course-count demo:** enroll one student twice — `POST /courses/` with `{"course_name": "Python Basics", "credits": 4, "student_id": 1}` then `{"course_name": "SQL Fundamentals", "credits": 3, "student_id": 1}` — and `GET /students/1/course-count` returns `{"student_id": 1, "course_count": 2}` via the SQL aggregate.
 
 ## Algorithms demo (Part 2 acceptance)
 
